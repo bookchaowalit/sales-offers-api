@@ -48,13 +48,26 @@ def answer(action: str, content: dict[str, Any] | None = None) -> Callback:
     return callback
 
 
+VERSION = (
+    3  # the record version the mock API reports (kit 1.3.0 names it in the question)
+)
+
+
 def run_deletes(callback: Callback) -> list[tuple[str, str, list[str]]]:
-    """Call every delete tool once; return (tool, reply text, API methods) per tool."""
+    """Call every delete tool once; return (tool, reply text, API calls) per tool.
+
+    An API call reads "METHOD /path?query", so a DELETE shows the record and expected_version it sent.
+    """
     hits: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        hits.append(request.method)
+        query = request.url.query.decode()
+        hits.append(
+            f"{request.method} {request.url.path}" + (f"?{query}" if query else "")
+        )
         auth.append(request.headers.get("Authorization", ""))
+        if request.method == "GET":
+            return httpx.Response(200, json={"id": 1, "version": VERSION})
         return httpx.Response(204)
 
     client = httpx.Client(
@@ -90,16 +103,23 @@ def run_deletes(callback: Callback) -> list[tuple[str, str, list[str]]]:
 def test_yes_sends_one_delete_per_tool() -> None:
     results = run_deletes(answer("accept", {"confirm": True}))
     for name, text, hits in results:
-        assert hits == ["DELETE"], name
+        # The question reads the record (once per round: 2026-07-28 rebuilds it when answered),
+        # then exactly one DELETE of that same record at the version the question named.
+        assert hits[0].startswith("GET /v1/"), name
+        record = hits[0].removeprefix("GET ")
+        assert record.rsplit("/", 1)[1] in {"1", "00000000-0000-0000-0000-000000000001"}
+        assert hits[:-1] == [f"GET {record}"] * (len(hits) - 1), name
+        assert hits[-1] == f"DELETE {record}?expected_version={VERSION}", name
         assert "cancelled" not in text, name
     assert len(asked) == len(results)
     for message in asked:
         assert "This cannot be undone." in message
         assert f"\nWhere: workspace {WORKSPACE}, token " in message
+        assert message.endswith(f"\nVersion: {VERSION}.")
         assert TOKEN not in message
         assert "signature-part" not in message
-    # The confirmed DELETE carries the token whose workspace the question named.
-    assert auth == [f"Bearer {TOKEN}"] * len(results)
+    # Every lookup and the confirmed DELETE carry the token whose workspace the question named.
+    assert auth == [f"Bearer {TOKEN}"] * sum(len(hits) for _, _, hits in results)
 
 
 @pytest.mark.parametrize(
@@ -112,13 +132,16 @@ def test_yes_sends_one_delete_per_tool() -> None:
 )
 def test_no_sends_nothing(callback: Callback) -> None:
     for name, text, hits in run_deletes(callback):
-        assert hits == [], name
+        assert [h for h in hits if not h.startswith("GET ")] == [], name
         assert "cancelled: not confirmed" in text, name
 
 
 def test_client_without_forms_keeps_old_behaviour() -> None:
     for name, _, hits in run_deletes(None):
-        assert hits == ["DELETE"], name
+        # No form: nothing is looked up and the DELETE carries no version (as before 1.3.0).
+        assert len(hits) == 1, name
+        assert hits[0].startswith("DELETE /v1/"), name
+        assert "?" not in hits[0], name
 
 
 def test_require_refuses_client_without_forms(monkeypatch: pytest.MonkeyPatch) -> None:
