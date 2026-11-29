@@ -48,9 +48,10 @@ def answer(action: str, content: dict[str, Any] | None = None) -> Callback:
     return callback
 
 
-VERSION = (
-    3  # the record version the mock API reports (kit 1.3.0 names it in the question)
-)
+VERSION = 3  # the record version the mock preflight reports (kit 1.3.0 names it in the question)
+ETAG = (
+    "ab" * 32
+)  # the record etag the mock preflight reports (kit 2.0.0 binds the delete to it)
 
 
 def run_deletes(callback: Callback) -> list[tuple[str, str, list[str]]]:
@@ -67,7 +68,7 @@ def run_deletes(callback: Callback) -> list[tuple[str, str, list[str]]]:
         )
         auth.append(request.headers.get("Authorization", ""))
         if request.method == "GET":
-            return httpx.Response(200, json={"id": 1, "version": VERSION})
+            return httpx.Response(200, json={"id": 1, "version": VERSION, "etag": ETAG})
         return httpx.Response(204)
 
     client = httpx.Client(
@@ -103,19 +104,23 @@ def run_deletes(callback: Callback) -> list[tuple[str, str, list[str]]]:
 def test_yes_sends_one_delete_per_tool() -> None:
     results = run_deletes(answer("accept", {"confirm": True}))
     for name, text, hits in results:
-        # The question reads the record (once per round: 2026-07-28 rebuilds it when answered),
-        # then exactly one DELETE of that same record at the version the question named.
+        # The question reads the record's delete preflight (once per round: 2026-07-28 rebuilds
+        # it when answered), then exactly one DELETE of that record at the version and etag named.
         assert hits[0].startswith("GET /v1/"), name
-        record = hits[0].removeprefix("GET ")
+        assert hits[0].endswith("/delete-preflight"), name
+        record = hits[0].removeprefix("GET ").removesuffix("/delete-preflight")
         assert record.rsplit("/", 1)[1] in {"1", "00000000-0000-0000-0000-000000000001"}
-        assert hits[:-1] == [f"GET {record}"] * (len(hits) - 1), name
-        assert hits[-1] == f"DELETE {record}?expected_version={VERSION}", name
+        assert hits[:-1] == [f"GET {record}/delete-preflight"] * (len(hits) - 1), name
+        assert (
+            hits[-1]
+            == f"DELETE {record}?expected_version={VERSION}&expected_etag={ETAG}"
+        ), name
         assert "cancelled" not in text, name
     assert len(asked) == len(results)
     for message in asked:
         assert "This cannot be undone." in message
         assert f"\nWhere: workspace {WORKSPACE}, token " in message
-        assert message.endswith(f"\nVersion: {VERSION}.")
+        assert message.endswith(f"\nVersion: {VERSION}, content {ETAG}.")
         assert TOKEN not in message
         assert "signature-part" not in message
     # Every lookup and the confirmed DELETE carry the token whose workspace the question named.
@@ -138,7 +143,7 @@ def test_no_sends_nothing(callback: Callback) -> None:
 
 def test_client_without_forms_keeps_old_behaviour() -> None:
     for name, _, hits in run_deletes(None):
-        # No form: nothing is looked up and the DELETE carries no version (as before 1.3.0).
+        # No form: nothing is looked up and the DELETE carries no version or etag (as before 1.3.0).
         assert len(hits) == 1, name
         assert hits[0].startswith("DELETE /v1/"), name
         assert "?" not in hits[0], name
