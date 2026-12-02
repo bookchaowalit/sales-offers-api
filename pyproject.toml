@@ -29,7 +29,7 @@ dev = [
 
 [project.scripts]
 offers-mcp = "cellkit.mcp:main"
-offers-api = "cellkit.server:api"
+offers-api = "solo_offers.server:api"
 offers-publish = "cellkit.server:run_publish"
 offers-db = "cellkit.server:run_db"
 
@@ -39,6 +39,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+solo_offers = ["build-revision.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
