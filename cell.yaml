@@ -3,6 +3,9 @@
 # payment link that collects each one) and the places where it is listed for sale.
 # Amounts are real (float) like every kit cell; cross-cell ids (project_id, ...) are plain bigints, not foreign keys.
 cell: offers
+# GET /readyz: 200 when the API role reaches this cell's tables, 503 when not. It wakes a sleeping database, so
+# the uptime monitor stays on /health; only the weekly quality check asks it.
+database_readiness: true
 title: Offers
 resources:
   offer:
