@@ -23,7 +23,6 @@ flowchart TB
   API --> DB
   API -->|ถามสิทธิ์ก่อน, execution รอบการเขียน| EP
   DBT --> DB
-  API -.->|เก็บแค่ลิงก์และ id ของราคา| STRIPE
   STRIPE -->|webhook| CRM
 ```
 
@@ -55,7 +54,7 @@ erDiagram
 
 ## ปล่อยและย้อนกลับ
 
-งาน `deploy` ใน `ci.yml` ปล่อยด้วย `railway up` หลังเทสต์ สแกนความปลอดภัย และสแกน image ผ่าน แล้วรอให้ `/health` บอก commit เดียวกัน ย้อนกลับด้วยการ redeploy รุ่นก่อนใน Railway ฐานข้อมูลไม่ย้อนตามโค้ด
+งาน `deploy` ใน `ci.yml` ปล่อยด้วย `railway up` เฉพาะบน `main` เมื่อตั้ง `CD_DEPLOY` เป็น `true` และเทสต์ สแกนความปลอดภัย กับสแกน image ผ่าน แล้วรอให้ `/health` บอก commit เดียวกัน ย้อนกลับด้วยการ redeploy รุ่นก่อนใน Railway ฐานข้อมูลไม่ย้อนตามโค้ด
 
 `.railway/railway.ts` ยังเขียนว่าปล่อยจาก GitHub โดยตรง แต่ README ระบุว่าไม่ได้ต่อทางนั้น ให้ยึด `ci.yml`
 
